@@ -12,11 +12,36 @@ receivers:
       http:
         endpoint: 0.0.0.0:4318
 
+  # 通过 Docker Engine API 采集容器内存、CPU 与运行时长核心指标
+  docker_stats:
+    endpoint: unix:///var/run/docker.sock
+    collection_interval: 10s
+    metrics:
+      container.memory.usage.total:
+        enabled: true
+      container.memory.usage.limit:
+        enabled: true
+      container.memory.percent:
+        enabled: true
+      container.cpu.usage.total:
+        enabled: true
+      container.cpu.utilization:
+        enabled: true
+      container.uptime:
+        enabled: true
+
 processors:
   batch:
     send_batch_size: 512
     send_batch_max_size: 1024
     timeout: 5s
+
+  # 只保留容器内存、CPU 和运行时长核心指标，过滤 docker_stats 的其余默认指标
+  filter/container:
+    error_mode: ignore
+    metrics:
+      metric:
+        - 'not IsMatch(name, "^container\\.(memory\\.(usage\\.total|usage\\.limit|percent)|cpu\\.(usage\\.total|utilization)|uptime)$")'
 
 exporters:
   otlp_grpc/openobserve:
@@ -25,6 +50,15 @@ exporters:
       Authorization: "${OPENOBSERVE_AUTH_TOKEN}"
       organization: default
       stream-name: seller_center
+    tls:
+      insecure: true
+
+  otlp_grpc/openobserve_containers:
+    endpoint: openobserve:5081
+    headers:
+      Authorization: "${OPENOBSERVE_AUTH_TOKEN}"
+      organization: default
+      stream-name: container_metrics
     tls:
       insecure: true
 
@@ -55,8 +89,12 @@ service:
       receivers: [otlp]
       processors: [batch]
       exporters: [otlp_grpc/openobserve, debug]
+    # 容器指标使用独立 pipeline 和 stream，避免与 hostmetrics/应用指标混合
+    metrics/docker:
+      receivers: [docker_stats]
+      processors: [filter/container, batch]
+      exporters: [otlp_grpc/openobserve_containers]
     logs:
       receivers: [otlp]
       processors: [batch]
       exporters: [otlp_grpc/openobserve, debug]
-

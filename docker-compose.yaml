@@ -1,8 +1,11 @@
 version: '3'
 services:
   otel-collector:
-    image: otel/opentelemetry-collector
+    image: otel/opentelemetry-collector-contrib
     restart: unless-stopped
+    # docker_stats receiver 需要读取 Docker Engine API；
+    # 挂载 docker.sock 等效于宿主机 root 权限，请评估安全边界。
+    user: "0:0"
     env_file:
       - .env
     logging:
@@ -11,7 +14,8 @@ services:
         max-size: "500m"
         max-file: "3"
     volumes:
-      - ./otel-collector-config.yaml:/etc/otelcol/config.yaml
+      - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     ports:
       - 1888:1888 # pprof extension
       - 8888:8888 # Prometheus metrics exposed by the Collector
